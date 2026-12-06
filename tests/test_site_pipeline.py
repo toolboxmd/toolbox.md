@@ -563,12 +563,12 @@ class SitePipelineTest(unittest.TestCase):
             {"release": "v8.6.1", "source_sha": self.agentsmd_sha},
             released_source_hint(self.marketplace, "cursor/agentsmd/SOURCE.json"),
         )
+        from contextlib import redirect_stdout
         from site_pipeline import main as pipeline_main
 
         out_file = self.base / "github_output.txt"
-        self.assertEqual(
-            0,
-            pipeline_main(
+        with redirect_stdout(io.StringIO()):
+            exit_code = pipeline_main(
                 [
                     "release-inputs",
                     "--marketplace-root",
@@ -576,8 +576,8 @@ class SitePipelineTest(unittest.TestCase):
                     "--github-output",
                     str(out_file),
                 ]
-            ),
-        )
+            )
+        self.assertEqual(0, exit_code)
         output_text = out_file.read_text(encoding="utf-8")
         self.assertIn("release=v8.6.1\n", output_text)
         self.assertIn(f"source_sha={self.agentsmd_sha}\n", output_text)

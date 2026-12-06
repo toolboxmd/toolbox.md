@@ -290,13 +290,14 @@ def extract_codex_install_commands(
     for path, content in documents:
         lines = content.splitlines()
         for heading_index, line in enumerate(lines):
-            if line.strip() not in {"### Codex", "**Codex:**"}:
+            header = line.strip()
+            if header not in {"### Codex", "**Codex:**"}:
                 continue
             index = heading_index + 1
             while index < len(lines):
                 stripped = lines[index].strip()
-                if re.match(r"^#{1,3}(?:\s|$)", stripped) or re.match(
-                    r"^\*\*[^*]+:\*\*$", stripped
+                if re.match(r"^#{1,3}(?:\s|$)", stripped) or (
+                    header == "**Codex:**" and re.match(r"^\*\*[^*]+:\*\*$", stripped)
                 ):
                     break
                 if stripped in {"```sh", "```bash", "```shell"}:
@@ -697,6 +698,12 @@ def build_receipt(resolved: dict[str, Any], toolbox_sha: str) -> dict[str, Any]:
     canonical = base_url + project["website"]["route"]
     source_repo = repository_url(project["repository"])
     marketplace_repo = repository_url(project["distribution"]["repository"])
+    record_dir = Path(project["distribution"]["recordPath"]).parent.as_posix()
+    artifact_scope = (
+        f"{record_dir} listed files"
+        if record_dir != "."
+        else f"{project['id']} listed files"
+    )
     documentation = [
         {
             "path": path,
@@ -726,11 +733,7 @@ def build_receipt(resolved: dict[str, Any], toolbox_sha: str) -> dict[str, Any]:
             "artifact": {
                 "algorithm": "sha256-tree-v1",
                 "sha256": resolved["bundleDigest"],
-                "scope": (
-                    f"{record_dir} listed files"
-                    if (record_dir := Path(project["distribution"]["recordPath"]).parent.as_posix()) != "."
-                    else f"{project['id']} listed files"
-                ),
+                "scope": artifact_scope,
             },
         },
         "website": {
