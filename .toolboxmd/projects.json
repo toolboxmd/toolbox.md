@@ -11,7 +11,7 @@
       "distribution": {
         "type": "marketplace",
         "repository": "toolboxmd/marketplace",
-        "recordPath": "plugins/agentsmd/SOURCE.json",
+        "recordPath": "cursor/agentsmd/SOURCE.json",
         "catalogPath": "catalog.json"
       },
       "website": {
@@ -20,7 +20,7 @@
         "route": "/agentsmd"
       },
       "review": {
-        "reviewedMajor": 8
+        "reviewedMajor": 17
       }
     },
     {
@@ -40,7 +40,7 @@
         "route": "/gitpix"
       },
       "review": {
-        "reviewedMajor": 3
+        "reviewedMajor": 5
       }
     },
     {

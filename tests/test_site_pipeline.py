@@ -104,7 +104,7 @@ class SitePipelineTest(unittest.TestCase):
                     "distribution": {
                         "type": "marketplace",
                         "repository": "toolboxmd/marketplace",
-                        "recordPath": "plugins/agentsmd/SOURCE.json",
+                        "recordPath": "cursor/agentsmd/SOURCE.json",
                         "catalogPath": "catalog.json",
                     },
                     "website": {
@@ -200,7 +200,7 @@ class SitePipelineTest(unittest.TestCase):
             "skills/beta/references/guide.md",
         ]
         for relative in included:
-            bundled = self.marketplace / "plugins/agentsmd" / relative
+            bundled = self.marketplace / "cursor/agentsmd" / relative
             bundled.parent.mkdir(parents=True, exist_ok=True)
             bundled.write_bytes((self.agentsmd / relative).read_bytes())
             source_files.append(
@@ -228,7 +228,7 @@ class SitePipelineTest(unittest.TestCase):
             },
             "files": source_files,
         }
-        write_json(self.marketplace / "plugins/agentsmd/SOURCE.json", source)
+        write_json(self.marketplace / "cursor/agentsmd/SOURCE.json", source)
         write_json(
             self.marketplace / "catalog.json",
             {
@@ -324,6 +324,7 @@ class SitePipelineTest(unittest.TestCase):
         self.assertEqual("8.6.1", receipt["project"]["version"])
         self.assertEqual(self.agentsmd_sha, receipt["project"]["sourceSha"])
         self.assertEqual(self.marketplace_sha, receipt["distribution"]["sourceSha"])
+        self.assertEqual("cursor/agentsmd listed files", receipt["distribution"]["artifact"]["scope"])
         self.assertEqual("candidate", receipt["websiteDeployment"]["state"])
 
         page = (self.output / "agentsmd/index.html").read_text(encoding="utf-8")
@@ -448,7 +449,7 @@ class SitePipelineTest(unittest.TestCase):
         self.output.mkdir()
         sentinel = self.output / "last-known-good.txt"
         sentinel.write_text("keep\n", encoding="utf-8")
-        source_path = self.marketplace / "plugins/agentsmd/SOURCE.json"
+        source_path = self.marketplace / "cursor/agentsmd/SOURCE.json"
         source = json.loads(source_path.read_text(encoding="utf-8"))
         source["projectRecord"]["sha256"] = "0" * 64
         write_json(source_path, source)
@@ -512,11 +513,74 @@ class SitePipelineTest(unittest.TestCase):
         self.assertEqual("codex plugin add example", commands)
         self.assertEqual("README.md", path)
 
+        commands, path = extract_codex_install_commands(
+            [
+                (
+                    "README.md",
+                    "# Readme\n\n### 2. Install the plugin\n\n**Codex:**\n\n```sh\n"
+                    "codex plugin marketplace add toolboxmd/marketplace\n"
+                    "codex plugin add agentsmd@toolboxmd\n```\n\n"
+                    "**Claude Code:**\n\n```sh\nclaude plugin install agentsmd@toolboxmd\n```\n",
+                ),
+            ]
+        )
+        self.assertEqual(
+            "codex plugin marketplace add toolboxmd/marketplace\ncodex plugin add agentsmd@toolboxmd",
+            commands,
+        )
+        self.assertEqual("README.md", path)
+
+        with self.assertRaisesRegex(PipelineError, "no Codex installation block"):
+            extract_codex_install_commands(
+                [
+                    (
+                        "README.md",
+                        "# Readme\n\n**Codex:**\n\nNo commands here.\n\n"
+                        "**Claude Code:**\n\n```sh\ncodex plugin add wrong-section\n```\n",
+                    ),
+                ]
+            )
+
+    def test_opencode_harness_headings_are_supported(self) -> None:
+        guide = (
+            (ROOT / "tests/fixtures/opencode.md")
+            .read_text()
+            .replace("# OpenCode host", "# OpenCode harness", 1)
+            .replace(
+                "## Proof and remaining host differences",
+                "## Proof and remaining harness differences",
+                1,
+            )
+        )
+        self._declare_opencode(guide)
+        self.build()
+        page = (self.output / "agentsmd/index.html").read_text()
+        self.assertIn("OpenCode CLI", page)
+        self.assertIn("does not reproduce Codex app-native", page)
+
     def test_release_hint_is_strict(self) -> None:
         self.assertEqual(
             {"release": "v8.6.1", "source_sha": self.agentsmd_sha},
-            released_source_hint(self.marketplace, "plugins/agentsmd/SOURCE.json"),
+            released_source_hint(self.marketplace, "cursor/agentsmd/SOURCE.json"),
         )
+        from contextlib import redirect_stdout
+        from site_pipeline import main as pipeline_main
+
+        out_file = self.base / "github_output.txt"
+        with redirect_stdout(io.StringIO()):
+            exit_code = pipeline_main(
+                [
+                    "release-inputs",
+                    "--marketplace-root",
+                    str(self.marketplace),
+                    "--github-output",
+                    str(out_file),
+                ]
+            )
+        self.assertEqual(0, exit_code)
+        output_text = out_file.read_text(encoding="utf-8")
+        self.assertIn("release=v8.6.1\n", output_text)
+        self.assertIn(f"source_sha={self.agentsmd_sha}\n", output_text)
 
     def test_safe_file_rejects_symlinks(self) -> None:
         target = self.base / "target.txt"

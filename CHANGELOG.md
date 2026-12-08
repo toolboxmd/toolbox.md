@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.4] - 2026-12-06
+
+### Changed
+
+- Update website-parity pipeline for current Marketplace layout and AgentsMD v17
+
 ## [0.3.3] - 2026-09-07
 
 ### Changed

@@ -286,16 +286,19 @@ def parse_skill_frontmatter(content: str) -> tuple[str, str]:
 def extract_codex_install_commands(
     documents: list[tuple[str, str]],
 ) -> tuple[str, str]:
-    """Return the first shell block in an exact `### Codex` documentation section."""
+    """Return the first shell block in a `### Codex` or `**Codex:**` documentation section."""
     for path, content in documents:
         lines = content.splitlines()
         for heading_index, line in enumerate(lines):
-            if line.strip() != "### Codex":
+            header = line.strip()
+            if header not in {"### Codex", "**Codex:**"}:
                 continue
             index = heading_index + 1
             while index < len(lines):
                 stripped = lines[index].strip()
-                if re.match(r"^#{1,3}(?:\s|$)", stripped):
+                if re.match(r"^#{1,3}(?:\s|$)", stripped) or (
+                    header == "**Codex:**" and re.match(r"^\*\*[^*]+:\*\*$", stripped)
+                ):
                     break
                 if stripped in {"```sh", "```bash", "```shell"}:
                     end = index + 1
@@ -359,14 +362,21 @@ def render_opencode_section(resolved: dict[str, Any]) -> str:
     # The Project Record declaration is the opt-in. The exact released guide
     # owns compatibility, commands, shared Skills, ownership and host limits.
     parts = content.strip().split("\n\n", 2)
-    if len(parts) != 3 or parts[0] != "# OpenCode host" or not parts[1].strip():
+    if (
+        len(parts) != 3
+        or parts[0] not in {"# OpenCode host", "# OpenCode harness"}
+        or not parts[1].strip()
+    ):
         raise PipelineError("AgentsMD OpenCode documentation has no compatibility introduction")
     sections = re.split(r"^## (.+)\n", parts[2], flags=re.MULTILINE)
     sections = dict(zip(sections[1::2], sections[2::2]))
     try:
         instructions = sections["Instructions and Skills"].strip().split("\n\n")
         setup = sections["Install, update, status and uninstall"].strip()
-        limits = sections["Proof and remaining host differences"].strip().split("\n\n")[-1]
+        limits_section = sections.get("Proof and remaining harness differences")
+        if limits_section is None:
+            limits_section = sections["Proof and remaining host differences"]
+        limits = limits_section.strip().split("\n\n")[-1]
     except KeyError as error:
         raise PipelineError("AgentsMD OpenCode documentation is missing a required section") from error
     setup_blocks = re.split(r"(```sh\n.*?\n```)", setup, maxsplit=1, flags=re.DOTALL)
@@ -666,7 +676,12 @@ def resolve_agentsmd(
         "codexInstallSource": codex_install_source,
         "opencodeDocumentation": dict(documentation).get("docs/opencode.md"),
         "nativePluginHosts": [
-            {"codex": "Codex", "claude-code": "Claude Code", "grok-build": "Grok"}.get(host, host)
+            {
+                "codex": "Codex",
+                "claude-code": "Claude Code",
+                "grok-build": "Grok",
+                "musecode": "Muse",
+            }.get(host, host)
             for host in facts["delivery"]
         ],
         "skills": skills,
@@ -683,6 +698,12 @@ def build_receipt(resolved: dict[str, Any], toolbox_sha: str) -> dict[str, Any]:
     canonical = base_url + project["website"]["route"]
     source_repo = repository_url(project["repository"])
     marketplace_repo = repository_url(project["distribution"]["repository"])
+    record_dir = Path(project["distribution"]["recordPath"]).parent.as_posix()
+    artifact_scope = (
+        f"{record_dir} listed files"
+        if record_dir != "."
+        else f"{project['id']} listed files"
+    )
     documentation = [
         {
             "path": path,
@@ -712,7 +733,7 @@ def build_receipt(resolved: dict[str, Any], toolbox_sha: str) -> dict[str, Any]:
             "artifact": {
                 "algorithm": "sha256-tree-v1",
                 "sha256": resolved["bundleDigest"],
-                "scope": f"plugins/{project['id']} listed files",
+                "scope": artifact_scope,
             },
         },
         "website": {
@@ -1416,7 +1437,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     resolve.add_argument("--marketplace-root", type=Path, required=True)
     resolve.add_argument(
-        "--source-record", default="plugins/agentsmd/SOURCE.json"
+        "--source-record", default="cursor/agentsmd/SOURCE.json"
     )
     resolve.add_argument("--github-output", type=Path)
 
